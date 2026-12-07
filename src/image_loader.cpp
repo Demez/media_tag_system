@@ -535,7 +535,7 @@ bool media_check_extension_fast( std::string& ext, e_media_type& type )
 		return true;
 	}
 
-	if ( g_mpv )
+	if ( mpv_is_available() )
 	{
 		if ( mpv_supports_ext( ext ) )
 		{

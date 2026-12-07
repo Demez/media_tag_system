@@ -61,6 +61,9 @@ extern mpv_data_t          g_mpv_data;
 bool                       load_mpv_dll();
 void                       unload_mpv_dll();
 
+bool                       mpv_is_available();
+bool                       mpv_ensure_started();
+
 bool                       start_mpv();
 void                       stop_mpv();
 void                       mpv_update();

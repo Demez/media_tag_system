@@ -1,6 +1,8 @@
 #include "main.h"
 #include "util.h"
 
+#include <mutex>
+
 // some reference here
 // https://github.com/mpv-player/mpv-examples/blob/master/libmpv/sdl/main.c
 
@@ -27,8 +29,18 @@ bool                              g_mpv_event_sending         = false;
 bool                              g_mpv_texture_redraw_needed = false;
 
 
-static std::vector< std::string > g_mpv_exts;
-static std::vector< std::string > g_mpv_exts_audio;
+static const std::vector< std::string > g_mpv_exts = {
+	".3g2", ".3gp", ".avi", ".flv", ".ivf", ".m2ts", ".m4v", ".mj2", ".mkv", ".mov",
+	".mp4", ".mpeg", ".mpg", ".mxf", ".ogv", ".rmvb", ".ts", ".webm", ".wmv", ".y4m",
+};
+static const std::vector< std::string > g_mpv_exts_audio = {
+	".aac", ".ac3", ".aiff", ".ape", ".au", ".dff", ".dsf", ".dts", ".eac3", ".flac",
+	".m4a", ".mka", ".mp1", ".mp2", ".mp3", ".mpc", ".oga", ".ogg", ".ogm", ".opus",
+	".tak", ".thd", ".tta", ".wav", ".wma", ".wv",
+};
+
+static std::mutex g_mpv_init_mutex;
+static bool       g_mpv_load_failed = false;
 
 
 #define FUNC_PTR( func ) func##_t p_##func = nullptr
@@ -557,20 +569,40 @@ void mpv_sdl_event( SDL_Event& sdl_event )
 }
 
 
-void load_ext_list( std::vector< std::string >& ext_list, char* exts )
+bool mpv_is_available()
 {
-	char* ext_cur  = exts;
-	char* ext_next = strchr( ext_cur, ',' );
+	return !app::config.no_video && !g_mpv_load_failed;
+}
 
-	while ( ext_next != nullptr )
+
+bool mpv_ensure_started()
+{
+	if ( app::config.no_video )
+		return false;
+
+	std::lock_guard< std::mutex > lock( g_mpv_init_mutex );
+
+	if ( g_mpv )
+		return true;
+
+	if ( g_mpv_load_failed )
+		return false;
+
+	if ( !g_mpv_module && !load_mpv_dll() )
 	{
-		std::string ext = ".";
-		ext.append( ext_cur, ext_next - ext_cur );
-		ext_list.push_back( ext );
-
-		ext_cur  = ext_next + 1;
-		ext_next = strchr( ext_cur, ',' );
+		printf( "Failed to load MPV\n" );
+		g_mpv_load_failed = true;
+		return false;
 	}
+
+	if ( !start_mpv() )
+	{
+		printf( "Failed to start MPV\n" );
+		g_mpv_load_failed = true;
+		return false;
+	}
+
+	return true;
 }
 
 
@@ -640,19 +672,6 @@ bool start_mpv()
 
 	// let mpv finish startup
 	// mpv_handle_wait_event( g_mpv, 0.1 );
-
-	// Load supported extensions
-	char* video_exts = p_mpv_get_property_string( g_mpv, "video-exts" );
-	char* audio_exts = p_mpv_get_property_string( g_mpv, "audio-exts" );
-
-	if ( !video_exts || !audio_exts )
-	{
-		printf( "no supported extensions from mpv??\n" );
-		return false;
-	}
-
-	load_ext_list( g_mpv_exts, video_exts );
-	load_ext_list( g_mpv_exts_audio, audio_exts );
 
 	g_mpv_data.mpv = g_mpv;
 	g_mpv_data.gl  = g_mpv_gl;
@@ -1045,11 +1064,8 @@ void mpv_cmd_loadfile( const char* file )
 {
 	ch_free_str( g_current_video );
 
-	if ( !g_mpv )
+	if ( !mpv_ensure_started() )
 		return;
-
-	if ( !g_mpv_gl )
-		mpv_init_render_context();
 
 	printf( "MPV: Loading File: %s\n", file );
 

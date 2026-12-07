@@ -605,7 +605,7 @@ float gallery_view_draw_header()
 			gallery_update_filter( e_gallery_filter_images );
 		}
 
-		ImGui::BeginDisabled( !g_mpv );
+		ImGui::BeginDisabled( !mpv_is_available() );
 		if ( ImGui::MenuItem( "Videos", 0, gallery::filter & e_gallery_filter_videos ) )
 		{
 			gallery_update_filter( e_gallery_filter_videos );

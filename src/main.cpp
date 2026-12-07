@@ -1318,6 +1318,7 @@ void main_loop()
 		if ( run_after_first_loop_hack )
 		{
 			icon_preload();
+			SDL_InitSubSystem( SDL_INIT_GAMEPAD );
 			run_after_first_loop_hack = false;
 			set_frame_draw();
 		}
@@ -1409,7 +1410,7 @@ int startup()
 
 	u64 start_time = sys_get_time_ms();
 
-	if ( !SDL_Init( SDL_INIT_EVENTS | SDL_INIT_VIDEO | SDL_INIT_GAMEPAD ) )
+	if ( !SDL_Init( SDL_INIT_EVENTS | SDL_INIT_VIDEO ) )
 	{
 		printf( "Failed to init SDL\n" );
 		return 1;
@@ -1522,16 +1523,7 @@ int startup()
 	}
 
 	// ----------------------------------------------------------------
-
-	if ( !load_mpv_dll() )
-	{
-		printf( "Failed to load MPV\n" );
-	}
-	else
-	{
-		if ( !start_mpv() )
-			printf( "Failed to start MPV\n" );
-	}
+	// libmpv is loaded lazily on first video/audio playback (mpv_ensure_started)
 
 	// ----------------------------------------------------------------
 	// thread creation
