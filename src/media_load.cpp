@@ -116,6 +116,17 @@ void media_load_job_finish( job_status_t* status, bool in_main_thread )
 		}
 	}
 
+	else
+	{
+		// g_mpv was lazily loaded on the worker thread, create the GL render
+		// on the main OpenGL thread so videos render properly
+		std::string path_str = sys_path_to_string( load_data->full_path );
+		mpv_cmd_loadfile( path_str.c_str() );
+
+		if ( !g_mpv )
+			media_load_on_finish();
+	}
+
 	media_view_scale_reset_timer();
 	media_view_scale_set_image();
 }
@@ -136,8 +147,8 @@ void media_load_job_run( job_status_t* status )
 	}
 	else
 	{
-		std::string path_str = sys_path_to_string( load_data->full_path );
-		mpv_cmd_loadfile( path_str.c_str() );
+		// Load and initialize mpv off the main thread
+		mpv_ensure_started();
 	}
 
 	auto current_time    = sys_get_time_ms();

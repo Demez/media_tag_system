@@ -334,6 +334,9 @@ void mpv_update_frame()
 	if ( !g_mpv_gl )
 		mpv_init_render_context();
 
+	if ( !g_mpv_gl || g_mpv_framebuffer_size[ 0 ] <= 0 || g_mpv_framebuffer_size[ 1 ] <= 0 )
+		return;
+
 	//if ( !g_mpv_redraw )
 	//	return;
 
@@ -437,8 +440,8 @@ void mpv_update_texture()
 
 	if ( !g_mpv_gl )
 	{
-		mpv_init_render_context();
-		return;
+		if ( !mpv_init_render_context() )
+			return;
 	}
 
 	set_frame_draw( 2 );
@@ -1066,6 +1069,9 @@ void mpv_cmd_loadfile( const char* file )
 
 	if ( !mpv_ensure_started() )
 		return;
+
+	if ( !g_mpv_gl )
+		mpv_init_render_context();
 
 	printf( "MPV: Loading File: %s\n", file );
 
