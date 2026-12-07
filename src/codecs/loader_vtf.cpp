@@ -3,6 +3,7 @@
 #ifdef _MSC_VER
   #pragma warning( push )
   #pragma warning( disable : 5311 )  // ugh
+  #pragma warning( disable : 4834 )  // silence warning from half.hpp to make C++23 happy
 #endif
 
 #include <vtfpp/vtfpp.h>
