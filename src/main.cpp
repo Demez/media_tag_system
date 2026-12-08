@@ -1522,8 +1522,7 @@ int startup()
 		return 1;
 	}
 
-	// ----------------------------------------------------------------
-	// libmpv is loaded lazily on first video/audio playback (mpv_ensure_started)
+	// mpv is loaded lazily on first video/audio playback
 
 	// ----------------------------------------------------------------
 	// thread creation

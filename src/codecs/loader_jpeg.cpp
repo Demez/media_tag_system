@@ -6,17 +6,24 @@
 
 struct CodecJPEG: public IImageLoader
 {
-	tjhandle tjpg = nullptr;
+	tjhandle tjpg;
 
 	CodecJPEG()
 	{
+		tjpg = tjInitDecompress();
+
+		if ( tjpg == nullptr )
+		{
+			fprintf( stderr, "[FormatJpeg] Failed to allocate memory for jpeg decompressor.\n" );
+			return;
+		}
+
 		image_register_codec( this, false );
 	}
 
 	~CodecJPEG()
 	{
-		if ( tjpg )
-			tjDestroy( tjpg );
+		tjDestroy( tjpg );
 	}
 
 	void get_supported_formats( std::vector< image_format_info_t >& formats ) override
@@ -36,7 +43,7 @@ struct CodecJPEG: public IImageLoader
 
 	bool image_load( const fs::path& path, image_load_info_t& load_info, char* data, size_t data_len ) override
 	{
-		tjhandle local_tjpg = nullptr;
+		tjhandle local_tjpg = tjpg;
 
 		if ( load_info.threaded_load )
 		{
@@ -47,20 +54,6 @@ struct CodecJPEG: public IImageLoader
 				fprintf( stderr, "CODEC_JPEG: Failed to allocate memory for jpeg decompressor.\n" );
 				return false;
 			}
-		}
-		else
-		{
-			if ( !tjpg )
-			{
-				tjpg = tjInitDecompress();
-				if ( !tjpg )
-				{
-					fprintf( stderr, "CODEC_JPEG: Failed to allocate memory for jpeg decompressor.\n" );
-					return false;
-				}
-			}
-
-			local_tjpg = tjpg;
 		}
 
 		image_t* image = load_info.image;

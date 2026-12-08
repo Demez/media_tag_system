@@ -39,8 +39,8 @@ static const std::vector< std::string > g_mpv_exts_audio = {
 	".tak", ".thd", ".tta", ".wav", ".wma", ".wv",
 };
 
-static std::mutex g_mpv_init_mutex;
-static bool       g_mpv_load_failed = false;
+static std::mutex          g_mpv_init_mutex;
+static std::atomic< bool > g_mpv_load_failed = false;
 
 
 #define FUNC_PTR( func ) func##_t p_##func = nullptr
@@ -618,57 +618,58 @@ bool start_mpv()
 	unsigned long mpv_version = p_mpv_client_api_version();
 	printf( "mpv version: %lu\n", mpv_version );
 
-	g_mpv = p_mpv_create();
+	mpv_handle* mpv = p_mpv_create();
 
-	if ( g_mpv == nullptr )
+	if ( mpv == nullptr )
 	{
 		printf( "mpv_create failed!\n" );
 		return false;
 	}
 
 	// Disable VO
-	int ret = p_mpv_set_option_string( g_mpv, "vo", "libmpv" );
+	int ret = p_mpv_set_option_string( mpv, "vo", "libmpv" );
 	//p_mpv_set_option_string( g_mpv, "vo", "null" );
 
-	p_mpv_set_option_string( g_mpv, "demuxer-max-bytes", "10M" );
+	p_mpv_set_option_string( mpv, "demuxer-max-bytes", "10M" );
 
 	// disabled for 10-bit testing
-	p_mpv_set_option_string( g_mpv, "dither-depth", "no" );
+	p_mpv_set_option_string( mpv, "dither-depth", "no" );
 
 	//p_mpv_set_option_string( g_mpv, "cache-secs", "60" );
 	//p_mpv_set_option_string( g_mpv, "cache-pause-initial", "no" );
 
 	// Stops the main thread from being blocked somehow
 	// https://github.com/celluloid-player/celluloid/pull/982
-	p_mpv_set_option_string( g_mpv, "video-timing-offset", "0" );
+	p_mpv_set_option_string( mpv, "video-timing-offset", "0" );
 
-	if ( p_mpv_initialize( g_mpv ) < 0 )
+	if ( p_mpv_initialize( mpv ) < 0 )
 	{
 		printf( "mpv_initialize failed!\n" );
+		p_mpv_destroy( mpv );
 		return false;
 	}
 
 	// p_mpv_request_log_messages( g_mpv, "debug" );
 	//p_mpv_request_log_messages( g_mpv, "warn" );
-	p_mpv_request_log_messages( g_mpv, "info" );
+	p_mpv_request_log_messages( mpv, "info" );
 
-	p_mpv_set_property_string( g_mpv, "keep-open", "always" );
-	p_mpv_set_property_string( g_mpv, "loop", "inf" );
+	p_mpv_set_property_string( mpv, "keep-open", "always" );
+	p_mpv_set_property_string( mpv, "loop", "inf" );
 
-	int observe_ret = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "time-pos/full", MPV_FORMAT_DOUBLE );
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "duration/full", MPV_FORMAT_DOUBLE );
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "pause", MPV_FORMAT_FLAG );
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "mute", MPV_FORMAT_FLAG );
+	int observe_ret = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "time-pos/full", MPV_FORMAT_DOUBLE );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "duration/full", MPV_FORMAT_DOUBLE );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "pause", MPV_FORMAT_FLAG );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "mute", MPV_FORMAT_FLAG );
 
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "dwidth", MPV_FORMAT_INT64 );
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "dheight", MPV_FORMAT_INT64 );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "dwidth", MPV_FORMAT_INT64 );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "dheight", MPV_FORMAT_INT64 );
 
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "volume", MPV_FORMAT_DOUBLE );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "volume", MPV_FORMAT_DOUBLE );
 
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "audio", MPV_FORMAT_STRING );
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "current-tracks/audio/title", MPV_FORMAT_STRING );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "audio", MPV_FORMAT_STRING );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "current-tracks/audio/title", MPV_FORMAT_STRING );
 
-	p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "track-list/count", MPV_FORMAT_INT64 );
+	p_mpv_observe_property( mpv, e_mpv_cmd_observe, "track-list/count", MPV_FORMAT_INT64 );
 
 	// When normal mpv events are available.
 	// p_mpv_set_wakeup_callback( g_mpv, on_mpv_events, nullptr );
@@ -676,8 +677,10 @@ bool start_mpv()
 	// let mpv finish startup
 	// mpv_handle_wait_event( g_mpv, 0.1 );
 
-	g_mpv_data.mpv = g_mpv;
+	// only set g_mpv once setup is done so the main thread doesn't use it early
+	g_mpv_data.mpv = mpv;
 	g_mpv_data.gl  = g_mpv_gl;
+	g_mpv          = mpv;
 
 	return true;
 }

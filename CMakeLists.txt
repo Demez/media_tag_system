@@ -445,7 +445,7 @@ link_libraries(
 	jxl_cms
 	jxl_threads
 
-	# ffmpeg libs (on MSVC we generate short import libs from .def so /DELAYLOAD works)
+	# ffmpeg libs (MSVC links generated delay-load libs below)
 	$<$<NOT:$<BOOL:${MSVC}>>:avcodec>
 	$<$<NOT:$<BOOL:${MSVC}>>:avformat>
 	$<$<NOT:$<BOOL:${MSVC}>>:avutil>
@@ -560,8 +560,8 @@ else()
 endif()
 
 if ( MSVC )
-	# Prebuilt thirdparty/ffmpeg/lib/*.lib are MinGW dlltool archives which MSVC /DELAYLOAD ignores (LNK4199).
-	# Generate MSVC short import libs from the bundled .def files so FFmpeg DLLs truly delay-load.
+	# prebuilt ffmpeg .lib files are MinGW archives, so MSVC /DELAYLOAD ignores them
+	# rebuild them from the .def files so ffmpeg actually delay-loads
 	set( FFMPEG_DELAY_LIB_DIR "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg_delay_libs" )
 	file( MAKE_DIRECTORY "${FFMPEG_DELAY_LIB_DIR}" )
 	set( FFMPEG_DELAY_LIBS )
@@ -587,8 +587,6 @@ if ( MSVC )
 		"/DELAYLOAD:swscale-10.dll"
 		"/DELAYLOAD:jxl.dll"
 		"/DELAYLOAD:jxl_threads.dll"
-		"/DELAYLOAD:spng.dll"
-		"/DELAYLOAD:turbojpeg.dll"
 	)
 endif()
 

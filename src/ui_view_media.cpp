@@ -1310,7 +1310,8 @@ void media_view_draw_media_controls( bool mouse_hover_imgui_window )
 	int width, height;
 	SDL_GetWindowSize( app::window, &width, &height );
 
-	bool video      = is_mpv_media_type( get_media_type() );
+	// don't load video controls until mpv is finished loading
+	bool video      = g_mpv && is_mpv_media_type( get_media_type() );
 	bool anim_image = ( get_media_type() == e_media_type_image && g_image_data.image.frame.size() > 1 );
 
 	ImGui::PushFont( font::normal, app::config.font_size * 1.25f );

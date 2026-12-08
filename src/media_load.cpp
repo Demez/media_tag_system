@@ -115,11 +115,9 @@ void media_load_job_finish( job_status_t* status, bool in_main_thread )
 			}
 		}
 	}
-
 	else
 	{
-		// g_mpv was lazily loaded on the worker thread, create the GL render
-		// on the main OpenGL thread so videos render properly
+		// load the video on the main GL thread so it renders
 		std::string path_str = sys_path_to_string( load_data->full_path );
 		mpv_cmd_loadfile( path_str.c_str() );
 
@@ -147,7 +145,7 @@ void media_load_job_run( job_status_t* status )
 	}
 	else
 	{
-		// Load and initialize mpv off the main thread
+		// load mpv in the background so the main thread doesn't freeze
 		mpv_ensure_started();
 	}
 
