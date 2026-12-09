@@ -445,14 +445,7 @@ link_libraries(
 	jxl_cms
 	jxl_threads
 
-	# ffmpeg libs
-	avcodec
-	avdevice
-	avfilter
-	avformat
-	avutil
-	swresample
-	swscale
+	# ffmpeg libs are loaded lazily at runtime via SDL_LoadObject in thumbnail_libav.cpp
 
 	# why is this library so fat
 	sourcepp
@@ -560,6 +553,20 @@ if (WIN32)
 	add_library( foto_falcon SHARED ${ALL_FILES} )
 else()
 	add_executable( foto_falcon ${ALL_FILES} )
+endif()
+
+if ( MSVC )
+	target_link_libraries( foto_falcon PRIVATE delayimp )
+	target_link_options( foto_falcon PRIVATE
+		"/DELAYLOAD:jxl.dll"
+		"/DELAYLOAD:jxl_threads.dll"
+	)
+elseif ( LINUX )
+	# skip unused shared libs and resolve symbols lazily on first call
+	target_link_options( foto_falcon PRIVATE
+		"-Wl,--as-needed"
+		"-Wl,-z,lazy"
+	)
 endif()
 
 set_target_properties(

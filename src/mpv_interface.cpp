@@ -1,6 +1,8 @@
 #include "main.h"
 #include "util.h"
 
+#include <mutex>
+
 // some reference here
 // https://github.com/mpv-player/mpv-examples/blob/master/libmpv/sdl/main.c
 
@@ -27,8 +29,18 @@ bool                              g_mpv_event_sending         = false;
 bool                              g_mpv_texture_redraw_needed = false;
 
 
-static std::vector< std::string > g_mpv_exts;
-static std::vector< std::string > g_mpv_exts_audio;
+static const std::vector< std::string > g_mpv_exts = {
+	".3g2", ".3gp", ".avi", ".flv", ".ivf", ".m2ts", ".m4v", ".mj2", ".mkv", ".mov",
+	".mp4", ".mpeg", ".mpg", ".mxf", ".ogv", ".rmvb", ".ts", ".webm", ".wmv", ".y4m",
+};
+static const std::vector< std::string > g_mpv_exts_audio = {
+	".aac", ".ac3", ".aiff", ".ape", ".au", ".dff", ".dsf", ".dts", ".eac3", ".flac",
+	".m4a", ".mka", ".mp1", ".mp2", ".mp3", ".mpc", ".oga", ".ogg", ".ogm", ".opus",
+	".tak", ".thd", ".tta", ".wav", ".wma", ".wv",
+};
+
+static std::mutex          g_mpv_init_mutex;
+static std::atomic< bool > g_mpv_load_failed = false;
 
 
 #define FUNC_PTR( func ) func##_t p_##func = nullptr
@@ -322,6 +334,9 @@ void mpv_update_frame()
 	if ( !g_mpv_gl )
 		mpv_init_render_context();
 
+	if ( !g_mpv_gl || g_mpv_framebuffer_size[ 0 ] <= 0 || g_mpv_framebuffer_size[ 1 ] <= 0 )
+		return;
+
 	//if ( !g_mpv_redraw )
 	//	return;
 
@@ -425,8 +440,8 @@ void mpv_update_texture()
 
 	if ( !g_mpv_gl )
 	{
-		mpv_init_render_context();
-		return;
+		if ( !mpv_init_render_context() )
+			return;
 	}
 
 	set_frame_draw( 2 );
@@ -557,20 +572,40 @@ void mpv_sdl_event( SDL_Event& sdl_event )
 }
 
 
-void load_ext_list( std::vector< std::string >& ext_list, char* exts )
+bool mpv_is_available()
 {
-	char* ext_cur  = exts;
-	char* ext_next = strchr( ext_cur, ',' );
+	return !app::config.no_video && !g_mpv_load_failed;
+}
 
-	while ( ext_next != nullptr )
+
+bool mpv_ensure_started()
+{
+	if ( app::config.no_video )
+		return false;
+
+	std::lock_guard< std::mutex > lock( g_mpv_init_mutex );
+
+	if ( g_mpv )
+		return true;
+
+	if ( g_mpv_load_failed )
+		return false;
+
+	if ( !g_mpv_module && !load_mpv_dll() )
 	{
-		std::string ext = ".";
-		ext.append( ext_cur, ext_next - ext_cur );
-		ext_list.push_back( ext );
-
-		ext_cur  = ext_next + 1;
-		ext_next = strchr( ext_cur, ',' );
+		printf( "Failed to load MPV\n" );
+		g_mpv_load_failed = true;
+		return false;
 	}
+
+	if ( !start_mpv() )
+	{
+		printf( "Failed to start MPV\n" );
+		g_mpv_load_failed = true;
+		return false;
+	}
+
+	return true;
 }
 
 
@@ -583,57 +618,58 @@ bool start_mpv()
 	unsigned long mpv_version = p_mpv_client_api_version();
 	printf( "mpv version: %lu\n", mpv_version );
 
-	g_mpv = p_mpv_create();
+	mpv_handle* mpv = p_mpv_create();
 
-	if ( g_mpv == nullptr )
+	if ( mpv == nullptr )
 	{
 		printf( "mpv_create failed!\n" );
 		return false;
 	}
 
 	// Disable VO
-	int ret = p_mpv_set_option_string( g_mpv, "vo", "libmpv" );
+	int ret = p_mpv_set_option_string( mpv, "vo", "libmpv" );
 	//p_mpv_set_option_string( g_mpv, "vo", "null" );
 
-	p_mpv_set_option_string( g_mpv, "demuxer-max-bytes", "10M" );
+	p_mpv_set_option_string( mpv, "demuxer-max-bytes", "10M" );
 
 	// disabled for 10-bit testing
-	p_mpv_set_option_string( g_mpv, "dither-depth", "no" );
+	p_mpv_set_option_string( mpv, "dither-depth", "no" );
 
 	//p_mpv_set_option_string( g_mpv, "cache-secs", "60" );
 	//p_mpv_set_option_string( g_mpv, "cache-pause-initial", "no" );
 
 	// Stops the main thread from being blocked somehow
 	// https://github.com/celluloid-player/celluloid/pull/982
-	p_mpv_set_option_string( g_mpv, "video-timing-offset", "0" );
+	p_mpv_set_option_string( mpv, "video-timing-offset", "0" );
 
-	if ( p_mpv_initialize( g_mpv ) < 0 )
+	if ( p_mpv_initialize( mpv ) < 0 )
 	{
 		printf( "mpv_initialize failed!\n" );
+		p_mpv_destroy( mpv );
 		return false;
 	}
 
 	// p_mpv_request_log_messages( g_mpv, "debug" );
 	//p_mpv_request_log_messages( g_mpv, "warn" );
-	p_mpv_request_log_messages( g_mpv, "info" );
+	p_mpv_request_log_messages( mpv, "info" );
 
-	p_mpv_set_property_string( g_mpv, "keep-open", "always" );
-	p_mpv_set_property_string( g_mpv, "loop", "inf" );
+	p_mpv_set_property_string( mpv, "keep-open", "always" );
+	p_mpv_set_property_string( mpv, "loop", "inf" );
 
-	int observe_ret = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "time-pos/full", MPV_FORMAT_DOUBLE );
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "duration/full", MPV_FORMAT_DOUBLE );
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "pause", MPV_FORMAT_FLAG );
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "mute", MPV_FORMAT_FLAG );
+	int observe_ret = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "time-pos/full", MPV_FORMAT_DOUBLE );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "duration/full", MPV_FORMAT_DOUBLE );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "pause", MPV_FORMAT_FLAG );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "mute", MPV_FORMAT_FLAG );
 
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "dwidth", MPV_FORMAT_INT64 );
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "dheight", MPV_FORMAT_INT64 );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "dwidth", MPV_FORMAT_INT64 );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "dheight", MPV_FORMAT_INT64 );
 
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "volume", MPV_FORMAT_DOUBLE );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "volume", MPV_FORMAT_DOUBLE );
 
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "audio", MPV_FORMAT_STRING );
-	observe_ret     = p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "current-tracks/audio/title", MPV_FORMAT_STRING );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "audio", MPV_FORMAT_STRING );
+	observe_ret     = p_mpv_observe_property( mpv, e_mpv_cmd_observe, "current-tracks/audio/title", MPV_FORMAT_STRING );
 
-	p_mpv_observe_property( g_mpv, e_mpv_cmd_observe, "track-list/count", MPV_FORMAT_INT64 );
+	p_mpv_observe_property( mpv, e_mpv_cmd_observe, "track-list/count", MPV_FORMAT_INT64 );
 
 	// When normal mpv events are available.
 	// p_mpv_set_wakeup_callback( g_mpv, on_mpv_events, nullptr );
@@ -641,21 +677,10 @@ bool start_mpv()
 	// let mpv finish startup
 	// mpv_handle_wait_event( g_mpv, 0.1 );
 
-	// Load supported extensions
-	char* video_exts = p_mpv_get_property_string( g_mpv, "video-exts" );
-	char* audio_exts = p_mpv_get_property_string( g_mpv, "audio-exts" );
-
-	if ( !video_exts || !audio_exts )
-	{
-		printf( "no supported extensions from mpv??\n" );
-		return false;
-	}
-
-	load_ext_list( g_mpv_exts, video_exts );
-	load_ext_list( g_mpv_exts_audio, audio_exts );
-
-	g_mpv_data.mpv = g_mpv;
+	// only set g_mpv once setup is done so the main thread doesn't use it early
+	g_mpv_data.mpv = mpv;
 	g_mpv_data.gl  = g_mpv_gl;
+	g_mpv          = mpv;
 
 	return true;
 }
@@ -1045,7 +1070,7 @@ void mpv_cmd_loadfile( const char* file )
 {
 	ch_free_str( g_current_video );
 
-	if ( !g_mpv )
+	if ( !mpv_ensure_started() )
 		return;
 
 	if ( !g_mpv_gl )
