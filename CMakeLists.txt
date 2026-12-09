@@ -588,6 +588,12 @@ if ( MSVC )
 		"/DELAYLOAD:jxl.dll"
 		"/DELAYLOAD:jxl_threads.dll"
 	)
+elseif ( LINUX )
+	# skip unused shared libs and resolve symbols lazily on first call
+	target_link_options( foto_falcon PRIVATE
+		"-Wl,--as-needed"
+		"-Wl,-z,lazy"
+	)
 endif()
 
 set_target_properties(
