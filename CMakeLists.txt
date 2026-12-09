@@ -445,11 +445,7 @@ link_libraries(
 	jxl_cms
 	jxl_threads
 
-	# ffmpeg libs (MSVC links generated delay-load libs below)
-	$<$<NOT:$<BOOL:${MSVC}>>:avcodec>
-	$<$<NOT:$<BOOL:${MSVC}>>:avformat>
-	$<$<NOT:$<BOOL:${MSVC}>>:avutil>
-	$<$<NOT:$<BOOL:${MSVC}>>:swscale>
+	# ffmpeg libs are loaded lazily at runtime via SDL_LoadObject in thumbnail_libav.cpp
 
 	# why is this library so fat
 	sourcepp
@@ -560,31 +556,8 @@ else()
 endif()
 
 if ( MSVC )
-	# prebuilt ffmpeg .lib files are MinGW archives, so MSVC /DELAYLOAD ignores them
-	# rebuild them from the .def files so ffmpeg actually delay-loads
-	set( FFMPEG_DELAY_LIB_DIR "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg_delay_libs" )
-	file( MAKE_DIRECTORY "${FFMPEG_DELAY_LIB_DIR}" )
-	set( FFMPEG_DELAY_LIBS )
-	foreach( FFMPEG_MOD avcodec-63 avformat-63 avutil-61 swscale-10 )
-		set( _def "${CMAKE_CURRENT_LIST_DIR}/thirdparty/ffmpeg/lib/${FFMPEG_MOD}.def" )
-		set( _lib "${FFMPEG_DELAY_LIB_DIR}/${FFMPEG_MOD}.lib" )
-		add_custom_command(
-			OUTPUT "${_lib}"
-			COMMAND "${CMAKE_LINKER}" /lib /nologo /machine:x64 "/def:${_def}" "/name:${FFMPEG_MOD}.dll" "/out:${_lib}"
-			DEPENDS "${_def}"
-			COMMENT "Generating MSVC delay-load import library for ${FFMPEG_MOD}.dll"
-		)
-		list( APPEND FFMPEG_DELAY_LIBS "${_lib}" )
-	endforeach()
-	add_custom_target( ffmpeg_delay_libs DEPENDS ${FFMPEG_DELAY_LIBS} )
-	add_dependencies( foto_falcon ffmpeg_delay_libs )
-
-	target_link_libraries( foto_falcon PRIVATE ${FFMPEG_DELAY_LIBS} delayimp )
+	target_link_libraries( foto_falcon PRIVATE delayimp )
 	target_link_options( foto_falcon PRIVATE
-		"/DELAYLOAD:avcodec-63.dll"
-		"/DELAYLOAD:avformat-63.dll"
-		"/DELAYLOAD:avutil-61.dll"
-		"/DELAYLOAD:swscale-10.dll"
 		"/DELAYLOAD:jxl.dll"
 		"/DELAYLOAD:jxl_threads.dll"
 	)
